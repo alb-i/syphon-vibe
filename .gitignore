@@ -1,0 +1,9 @@
+/build/
+/*.exe
+/*.dll
+/*.pdb
+*.log
+*.user
+*.vcxproj*
+*.idea/
+.vscode/
