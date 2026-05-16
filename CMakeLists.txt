@@ -13,9 +13,18 @@ if(WIN32 AND MINGW)
 endif()
 
 find_package(PkgConfig REQUIRED)
+if(WIN32 AND MINGW)
+    # Link libssh2 and its dependencies statically for a self-contained Windows binary.
+    set(ENV{PKG_CONFIG_ALL_STATIC} 1)
+endif()
 pkg_check_modules(LIBSSH2 REQUIRED libssh2)
 find_package(Threads REQUIRED)
-find_package(ZLIB REQUIRED)
+
+if(WIN32 AND MINGW)
+    find_package(OpenSSL REQUIRED)
+    # Drop libgcrypt leftovers when libssh2 is built against OpenSSL.
+    list(REMOVE_ITEM LIBSSH2_LIBRARIES gcrypt gpg-error)
+endif()
 
 add_executable(syphon
     src/main.cpp
@@ -27,45 +36,32 @@ add_executable(syphon
 )
 
 target_include_directories(syphon PRIVATE src ${LIBSSH2_INCLUDE_DIRS})
-target_link_libraries(syphon PRIVATE ${LIBSSH2_LIBRARIES} Threads::Threads ZLIB::ZLIB)
+target_link_libraries(syphon PRIVATE ${LIBSSH2_LIBRARIES} Threads::Threads)
 
 target_compile_definitions(syphon PRIVATE ${LIBSSH2_CFLAGS_OTHER})
 
 target_compile_options(syphon PRIVATE ${LIBSSH2_CFLAGS_OTHER})
 
-if(WIN32)
+if(WIN32 AND MINGW)
+    if(EXISTS "${CMAKE_FIND_ROOT_PATH}/lib/libz.a")
+        target_link_libraries(syphon PRIVATE "${CMAKE_FIND_ROOT_PATH}/lib/libz.a")
+    else()
+        find_package(ZLIB REQUIRED)
+        target_link_libraries(syphon PRIVATE ZLIB::ZLIB)
+    endif()
+    # Static libcrypto.a must precede the Windows libraries that satisfy its imports.
+    target_link_libraries(syphon PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+    target_link_libraries(syphon PRIVATE ws2_32 crypt32)
+else()
+    find_package(ZLIB REQUIRED)
+    target_link_libraries(syphon PRIVATE ZLIB::ZLIB)
+endif()
+
+if(WIN32 AND NOT MINGW)
     find_package(OpenSSL)
     if(OpenSSL_FOUND)
         target_link_libraries(syphon PRIVATE ws2_32 OpenSSL::SSL OpenSSL::Crypto)
     else()
-        # Fall back to libgcrypt if OpenSSL isn't available in the sysroot
         target_link_libraries(syphon PRIVATE ws2_32 gcrypt)
     endif()
-endif()
-
-if(WIN32 AND MINGW)
-    # Copy required MinGW runtime and library DLLs next to the executable so the
-    # generated syphon.exe can run on Windows without requiring a separate runtime install.
-    set(WIN32_RUNTIME_DLLS
-        "${CMAKE_FIND_ROOT_PATH}/bin/libgcrypt-20.dll"
-        "${CMAKE_FIND_ROOT_PATH}/bin/libgpg-error-0.dll"
-        "${CMAKE_FIND_ROOT_PATH}/lib/zlib1.dll"
-        # Common OpenSSL runtimes (try both OpenSSL 1.1 and 3 names)
-        "${CMAKE_FIND_ROOT_PATH}/bin/libssl-1_1.dll"
-        "${CMAKE_FIND_ROOT_PATH}/bin/libcrypto-1_1.dll"
-        "${CMAKE_FIND_ROOT_PATH}/bin/libssl-3.dll"
-        "${CMAKE_FIND_ROOT_PATH}/bin/libcrypto-3.dll"
-    )
-
-    foreach(DLL IN LISTS WIN32_RUNTIME_DLLS)
-        if(EXISTS "${DLL}")
-            add_custom_command(TARGET syphon POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                        "${DLL}"
-                        "$<TARGET_FILE_DIR:syphon>"
-            )
-        else()
-            message(STATUS "Skipping missing runtime DLL: ${DLL}")
-        endif()
-    endforeach()
 endif()

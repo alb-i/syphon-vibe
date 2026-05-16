@@ -88,38 +88,46 @@ command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1 && printf "  - x86_64-w64-ming
 command -v x86_64-w64-mingw32-g++ >/dev/null 2>&1 && printf "  - x86_64-w64-mingw32-g++: %s\n" "$(x86_64-w64-mingw32-g++ --version | head -n 1)"
 command -v x86_64-w64-mingw32-windres >/dev/null 2>&1 && printf "  - x86_64-w64-mingw32-windres: %s\n" "$(x86_64-w64-mingw32-windres --version | head -n 1)"
 
+LIBSSH2_PC="/usr/x86_64-w64-mingw32/lib/pkgconfig/libssh2.pc"
+NEED_LIBSSH2_BUILD=0
 if [ ! -f /usr/x86_64-w64-mingw32/lib/libssh2.a ]; then
-    printf "\nCross-compiled libssh2 not found in /usr/x86_64-w64-mingw32. Building it now...\n"
+    NEED_LIBSSH2_BUILD=1
+elif [ -f /usr/x86_64-w64-mingw32/include/openssl/ssl.h ] && [ -f "$LIBSSH2_PC" ] && grep -q libgcrypt "$LIBSSH2_PC"; then
+    printf "\nCross libssh2 was built with libgcrypt but OpenSSL is available; rebuilding with OpenSSL...\n"
+    NEED_LIBSSH2_BUILD=1
+fi
+
+if [ "$NEED_LIBSSH2_BUILD" -eq 1 ]; then
+    printf "\nBuilding cross-compiled libssh2 for /usr/x86_64-w64-mingw32...\n"
     TMPDIR=$(mktemp -d)
     trap 'rm -rf "$TMPDIR"' EXIT
     cd "$TMPDIR"
     wget -q https://www.libssh2.org/download/libssh2-1.11.1.tar.gz
     tar xzf libssh2-1.11.1.tar.gz
     cd libssh2-1.11.1
-    # Prefer OpenSSL if the cross OpenSSL headers are available in the sysroot
+    export PKG_CONFIG_LIBDIR="/usr/x86_64-w64-mingw32/lib/pkgconfig"
+    export PKG_CONFIG_SYSROOT_DIR="/usr/x86_64-w64-mingw32"
     if [ -f /usr/x86_64-w64-mingw32/include/openssl/ssl.h ]; then
-        echo "Found OpenSSL headers in sysroot; building libssh2 with OpenSSL"
-        ./configure \
-            --host=x86_64-w64-mingw32 \
-            --enable-static \
-            --disable-shared \
-            --with-crypto=openssl \
-            --with-openssl-prefix=/usr/x86_64-w64-mingw32 \
-            --prefix=/usr/x86_64-w64-mingw32
+        echo "Found OpenSSL in sysroot; building libssh2 with OpenSSL"
+        CRYPTO_BACKEND=openssl
     else
-        ./configure \
-            --host=x86_64-w64-mingw32 \
-            --enable-static \
-            --disable-shared \
-            --with-crypto=libgcrypt \
-            --with-libgcrypt-prefix=/usr/x86_64-w64-mingw32 \
-            --prefix=/usr/x86_64-w64-mingw32
+        echo "OpenSSL not found in sysroot; building libssh2 with libgcrypt"
+        CRYPTO_BACKEND=libgcrypt
     fi
+    ./configure \
+        --host=x86_64-w64-mingw32 \
+        --enable-static \
+        --disable-shared \
+        --disable-examples-build \
+        --with-crypto="$CRYPTO_BACKEND" \
+        CPPFLAGS="-I/usr/x86_64-w64-mingw32/include" \
+        LDFLAGS="-L/usr/x86_64-w64-mingw32/lib" \
+        --prefix=/usr/x86_64-w64-mingw32
     make -j"$(nproc)"
     $SUDO make install
     printf "\nInstalled cross-compiled libssh2 into /usr/x86_64-w64-mingw32.\n"
 else
-    printf "\nCross-compiled libssh2 already present.\n"
+    printf "\nCross-compiled libssh2 already present and up to date.\n"
 fi
 
 printf "\nCross toolchain installed successfully.\n"

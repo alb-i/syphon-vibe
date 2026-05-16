@@ -15,16 +15,28 @@ if ! command -v x86_64-w64-mingw32-g++ >/dev/null 2>&1; then
     exit 1
 fi
 
-WIN_PKG_CONFIG_LIBDIR="/usr/x86_64-w64-mingw32/lib/pkgconfig"
+if [ -n "${SYPHON_MINGW_PREFIX:-}" ]; then
+    MINGW_PREFIX="$SYPHON_MINGW_PREFIX"
+elif [ -f "${HOME}/.local/x86_64-w64-mingw32/lib/pkgconfig/libssh2.pc" ]; then
+    MINGW_PREFIX="${HOME}/.local/x86_64-w64-mingw32"
+else
+    MINGW_PREFIX="/usr/x86_64-w64-mingw32"
+fi
+export SYPHON_MINGW_PREFIX="$MINGW_PREFIX"
+WIN_PKG_CONFIG_LIBDIR="$MINGW_PREFIX/lib/pkgconfig"
 if [ -f "$WIN_PKG_CONFIG_LIBDIR/libssh2.pc" ]; then
     export PKG_CONFIG_LIBDIR="$WIN_PKG_CONFIG_LIBDIR"
+    export PKG_CONFIG_SYSROOT_DIR="$MINGW_PREFIX"
     export PKG_CONFIG_ALLOW_CROSS=1
+    export PKG_CONFIG_ALL_STATIC=1
 else
     echo "Warning: cross-compiled libssh2 pkgconfig not found at $WIN_PKG_CONFIG_LIBDIR/libssh2.pc"
     echo "Install the cross-compiled libssh2 with ./install-cross-toolchain.sh or ensure it is available in the MinGW sysroot."
 fi
 
-cmake -S "$ROOT_DIR" -B "$ROOT_DIR/build/windows" -DCMAKE_TOOLCHAIN_FILE="$ROOT_DIR/toolchains/mingw-w64.cmake"
+cmake -S "$ROOT_DIR" -B "$ROOT_DIR/build/windows" \
+    -DCMAKE_TOOLCHAIN_FILE="$ROOT_DIR/toolchains/mingw-w64.cmake" \
+    -DMINGW_PREFIX="$MINGW_PREFIX"
 cmake --build "$ROOT_DIR/build/windows"
 
 echo "Bundling Windows runtime libraries..."
@@ -42,8 +54,8 @@ for dll in "$BUNDLE_DIR"/*.dll; do
 done
 
 # Also copy OpenSSL runtimes from the MinGW sysroot if present
-SYSROOT_BIN="/usr/x86_64-w64-mingw32/bin"
-SYSROOT_LIB="/usr/x86_64-w64-mingw32/lib"
+SYSROOT_BIN="$MINGW_PREFIX/bin"
+SYSROOT_LIB="$MINGW_PREFIX/lib"
 for pattern in libssl*.dll libcrypto*.dll; do
     for f in "$SYSROOT_BIN"/$pattern "$SYSROOT_LIB"/$pattern; do
         if [ -f "$f" ]; then

@@ -32,9 +32,29 @@ static void libssh2_trace_callback(LIBSSH2_SESSION*, void*, const char* message,
     debug_log(std::string("[LIBSSH2 TRACE] ") + std::string(message, length));
 }
 
-static std::string safe_session_methods(LIBSSH2_SESSION* session, int method_type) {
-    const char* methods = libssh2_session_methods(session, method_type);
-    return methods ? std::string(methods) : "<unsupported>";
+static std::string format_supported_algs(LIBSSH2_SESSION* session, int method_type) {
+    const char** algs = nullptr;
+    const int count = libssh2_session_supported_algs(session, method_type, &algs);
+    if (count < 0) {
+        return "<error " + std::to_string(count) + ">";
+    }
+    if (count == 0) {
+        return "<none>";
+    }
+    std::string result;
+    for (int i = 0; i < count; ++i) {
+        if (i > 0) {
+            result += ", ";
+        }
+        result += algs[i];
+    }
+    libssh2_free(session, reinterpret_cast<void*>(const_cast<char**>(algs)));
+    return result;
+}
+
+static std::string format_negotiated_method(LIBSSH2_SESSION* session, int method_type) {
+    const char* method = libssh2_session_methods(session, method_type);
+    return method ? std::string(method) : "<not negotiated>";
 }
 
 int main(int argc, char* argv[]) {
@@ -150,14 +170,14 @@ int main(int argc, char* argv[]) {
             debug_log("Failed to set libssh2 trace handler: " + std::to_string(trace_rc));
         }
         debug_log("libssh2 internal trace enabled");
-        debug_log(std::string("Supported KEX methods: ") + safe_session_methods(session, LIBSSH2_METHOD_KEX));
-        debug_log(std::string("Supported hostkey methods: ") + safe_session_methods(session, LIBSSH2_METHOD_HOSTKEY));
-        debug_log(std::string("Supported client-to-server cipher methods: ") + safe_session_methods(session, LIBSSH2_METHOD_CRYPT_CS));
-        debug_log(std::string("Supported server-to-client cipher methods: ") + safe_session_methods(session, LIBSSH2_METHOD_CRYPT_SC));
-        debug_log(std::string("Supported client-to-server MAC methods: ") + safe_session_methods(session, LIBSSH2_METHOD_MAC_CS));
-        debug_log(std::string("Supported server-to-client MAC methods: ") + safe_session_methods(session, LIBSSH2_METHOD_MAC_SC));
-        debug_log(std::string("Supported client-to-server compression methods: ") + safe_session_methods(session, LIBSSH2_METHOD_COMP_CS));
-        debug_log(std::string("Supported server-to-client compression methods: ") + safe_session_methods(session, LIBSSH2_METHOD_COMP_SC));
+        debug_log(std::string("Supported KEX methods: ") + format_supported_algs(session, LIBSSH2_METHOD_KEX));
+        debug_log(std::string("Supported hostkey methods: ") + format_supported_algs(session, LIBSSH2_METHOD_HOSTKEY));
+        debug_log(std::string("Supported client-to-server cipher methods: ") + format_supported_algs(session, LIBSSH2_METHOD_CRYPT_CS));
+        debug_log(std::string("Supported server-to-client cipher methods: ") + format_supported_algs(session, LIBSSH2_METHOD_CRYPT_SC));
+        debug_log(std::string("Supported client-to-server MAC methods: ") + format_supported_algs(session, LIBSSH2_METHOD_MAC_CS));
+        debug_log(std::string("Supported server-to-client MAC methods: ") + format_supported_algs(session, LIBSSH2_METHOD_MAC_SC));
+        debug_log(std::string("Supported client-to-server compression methods: ") + format_supported_algs(session, LIBSSH2_METHOD_COMP_CS));
+        debug_log(std::string("Supported server-to-client compression methods: ") + format_supported_algs(session, LIBSSH2_METHOD_COMP_SC));
     }
 
     libssh2_session_set_blocking(session, 1);
@@ -168,6 +188,12 @@ int main(int argc, char* argv[]) {
     int handshake_rc = libssh2_session_handshake(session, sock);
     if (config.debug) {
         debug_log("SSH handshake returned: " + std::to_string(handshake_rc));
+    }
+    if (config.debug && handshake_rc == 0) {
+        debug_log(std::string("Negotiated KEX: ") + format_negotiated_method(session, LIBSSH2_METHOD_KEX));
+        debug_log(std::string("Negotiated hostkey: ") + format_negotiated_method(session, LIBSSH2_METHOD_HOSTKEY));
+        debug_log(std::string("Negotiated cipher (c->s): ") + format_negotiated_method(session, LIBSSH2_METHOD_CRYPT_CS));
+        debug_log(std::string("Negotiated cipher (s->c): ") + format_negotiated_method(session, LIBSSH2_METHOD_CRYPT_SC));
     }
     if (handshake_rc != 0) {
         error_log("SSH handshake failed: " + get_last_libssh2_error(session, handshake_rc));
