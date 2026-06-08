@@ -11,6 +11,7 @@ The whole project has been created using AI coding agents.
 - SSH connection using configured user, host, and private key
 - Remote port forwarding via SSH
 - SOCKS5 proxy handler running inside the program
+- Automatic SSH reconnect when the session is lost (disable with `--no-reconnect`)
 - Modular source layout with config, network, SSH, and socks modules
 - Linux build with optional Windows cross-compilation via MinGW
 
@@ -69,6 +70,8 @@ verbose=true
 ```
 
 Command-line flags override config-file settings.
+
+By default, syphon reconnects to the SSH server after a dropped session. Use `--no-reconnect` to exit instead, or set `reconnect_delay_ms` in the config file / `--reconnect-delay-ms` to control the pause between attempts.
 
 You can also enable debug logging with `--debug` or by setting `SYPHON_DEBUG=1`.
 

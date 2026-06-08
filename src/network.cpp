@@ -2,6 +2,7 @@
 #include "log.h"
 
 #include <cerrno>
+#include <climits>
 #include <cstring>
 #include <string>
 #include <thread>
@@ -89,17 +90,47 @@ bool set_nonblocking(socket_t sock, bool nonblocking) {
 #endif
 }
 
-std::string format_socket_error() {
+int get_socket_error() {
 #ifdef _WIN32
-    int err = WSAGetLastError();
+    return WSAGetLastError();
+#else
+    return errno;
+#endif
+}
+
+bool socket_error_would_block(int err) {
+#ifdef _WIN32
+    return err == WSAEWOULDBLOCK;
+#else
+    return err == EAGAIN || err == EWOULDBLOCK;
+#endif
+}
+
+bool socket_error_is_disconnect(int err) {
+#ifdef _WIN32
+    return err == WSAECONNRESET || err == WSAESHUTDOWN || err == WSAENOTCONN || err == WSAECONNABORTED ||
+           err == WSAENETRESET || err == WSAETIMEDOUT;
+#else
+    return err == ECONNRESET || err == EPIPE || err == ENOTCONN || err == ECONNABORTED || err == ENETRESET ||
+           err == ETIMEDOUT || err == EHOSTUNREACH;
+#endif
+}
+
+std::string format_socket_error() {
+    const int err = get_socket_error();
+#ifdef _WIN32
     return "socket error " + std::to_string(err);
 #else
-    return std::string(std::strerror(errno));
+    return std::string(std::strerror(err));
 #endif
 }
 
 socket_t tcp_connect(const std::string& host, int port, std::string& error) {
     const int timeout_seconds = 10;
+    if (port < 1 || port > 65535) {
+        error = "invalid port";
+        return INVALID_SOCKET_FD;
+    }
     debug_log("tcp_connect: " + host + ":" + std::to_string(port));
 
     struct addrinfo hints;
@@ -175,7 +206,8 @@ socket_t tcp_connect(const std::string& host, int port, std::string& error) {
 bool tcp_send_all(socket_t sock, const void* data, size_t size) {
     const uint8_t* ptr = static_cast<const uint8_t*>(data);
     while (size > 0) {
-        int sent = static_cast<int>(send(sock, reinterpret_cast<const char*>(ptr), static_cast<int>(size), 0));
+        const int to_send = size > static_cast<size_t>(INT_MAX) ? INT_MAX : static_cast<int>(size);
+        int sent = static_cast<int>(send(sock, reinterpret_cast<const char*>(ptr), to_send, 0));
         if (sent <= 0) {
 #ifdef _WIN32
             if (WSAGetLastError() == WSAEWOULDBLOCK) {

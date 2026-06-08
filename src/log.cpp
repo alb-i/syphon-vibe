@@ -6,7 +6,7 @@
 #include <mutex>
 
 static std::atomic<bool> g_debug_enabled(false);
-static std::mutex g_log_mutex;
+std::mutex g_log_mutex;
 static std::ofstream g_log_file;
 
 void set_debug_enabled(bool enabled) {

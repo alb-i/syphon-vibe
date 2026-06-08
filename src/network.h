@@ -25,5 +25,8 @@ void cleanup_sockets();
 void close_socket(socket_t sock);
 bool set_nonblocking(socket_t sock, bool nonblocking);
 std::string format_socket_error();
+int get_socket_error();
+bool socket_error_would_block(int err);
+bool socket_error_is_disconnect(int err);
 socket_t tcp_connect(const std::string& host, int port, std::string& error);
 bool tcp_send_all(socket_t sock, const void* data, size_t size);

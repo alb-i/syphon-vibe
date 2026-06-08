@@ -97,6 +97,22 @@ bool parse_config_file(const std::string& path, Config& config, std::string& err
             config.debug = parse_bool(value);
         } else if (key == "log_file") {
             config.log_file = value;
+        } else if (key == "auto_reconnect") {
+            config.auto_reconnect = parse_bool(value);
+        } else if (key == "reconnect_delay_ms") {
+            try {
+                config.reconnect_delay_ms = std::stoi(value);
+            } catch (...) {
+                error = "Invalid reconnect_delay_ms value on line " + std::to_string(line_no);
+                return false;
+            }
+        } else if (key == "max_connections") {
+            try {
+                config.max_connections = std::stoi(value);
+            } catch (...) {
+                error = "Invalid max_connections value on line " + std::to_string(line_no);
+                return false;
+            }
         }
     }
 
@@ -130,15 +146,41 @@ bool parse_arguments(int argc, char* argv[], Config& config) {
         } else if (arg == "--log-file" && i + 1 < argc) {
             config.log_file = argv[++i];
         } else if (arg == "--remote-port" && i + 1 < argc) {
-            config.remote_bind_port = std::stoi(argv[++i]);
+            try {
+                config.remote_bind_port = std::stoi(argv[++i]);
+            } catch (...) {
+                error_log("Invalid --remote-port value");
+                return false;
+            }
         } else if (arg == "--ssh-port" && i + 1 < argc) {
-            config.ssh_port = std::stoi(argv[++i]);
+            try {
+                config.ssh_port = std::stoi(argv[++i]);
+            } catch (...) {
+                error_log("Invalid --ssh-port value");
+                return false;
+            }
         } else if (arg == "--bind-host" && i + 1 < argc) {
             config.remote_bind_host = argv[++i];
         } else if (arg == "--verbose") {
             config.verbose = true;
         } else if (arg == "--debug") {
             config.debug = true;
+        } else if (arg == "--no-reconnect") {
+            config.auto_reconnect = false;
+        } else if (arg == "--reconnect-delay-ms" && i + 1 < argc) {
+            try {
+                config.reconnect_delay_ms = std::stoi(argv[++i]);
+            } catch (...) {
+                error_log("Invalid --reconnect-delay-ms value");
+                return false;
+            }
+        } else if (arg == "--max-connections" && i + 1 < argc) {
+            try {
+                config.max_connections = std::stoi(argv[++i]);
+            } catch (...) {
+                error_log("Invalid --max-connections value");
+                return false;
+            }
         } else if (arg == "--help" || arg == "-h") {
             return false;
         } else {
@@ -153,6 +195,23 @@ bool parse_arguments(int argc, char* argv[], Config& config) {
 
     if (config.ssh_public_key.empty()) {
         config.ssh_public_key = config.ssh_private_key + ".pub";
+    }
+
+    if (config.reconnect_delay_ms < 100) {
+        config.reconnect_delay_ms = 100;
+    }
+
+    if (config.ssh_port < 1 || config.ssh_port > 65535) {
+        error_log("ssh_port must be between 1 and 65535");
+        return false;
+    }
+    if (config.remote_bind_port < 1 || config.remote_bind_port > 65535) {
+        error_log("remote_port must be between 1 and 65535");
+        return false;
+    }
+    if (config.max_connections < 1) {
+        error_log("max_connections must be at least 1");
+        return false;
     }
 
     return true;
@@ -174,6 +233,9 @@ void print_usage(const char* program_name) {
           << "  --bind-host ADDRESS     Remote bind address for the forwarded port (default 0.0.0.0)\n"
           << "  --verbose               Print high-level progress logs\n"
           << "  --debug                 Enable debug logging for troubleshooting\n"
+          << "  --no-reconnect          Exit when the SSH session is lost (reconnect is on by default)\n"
+          << "  --reconnect-delay-ms MS Delay before reconnecting after a disconnect (default 2000)\n"
+          << "  --max-connections N     Maximum number of concurrent SOCKS connections (default 8192)\n"
           << "  --help, -h              Show this message\n"
           << "Environment:\n"
           << "  SYPHON_CONFIG           Path to a config file if --config is not supplied\n"

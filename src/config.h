@@ -14,6 +14,9 @@ struct Config {
     int remote_bind_port = 1080;
     bool verbose = false;
     bool debug = false;
+    bool auto_reconnect = true;
+    int reconnect_delay_ms = 2000;
+    int max_connections = 8192;
 };
 
 bool parse_config_file(const std::string& path, Config& config, std::string& error);

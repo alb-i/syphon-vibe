@@ -33,6 +33,7 @@ add_executable(syphon
     src/network.cpp
     src/ssh.cpp
     src/socks.cpp
+    src/status.cpp
 )
 
 target_include_directories(syphon PRIVATE src ${LIBSSH2_INCLUDE_DIRS})
